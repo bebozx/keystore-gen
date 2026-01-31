@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مؤلف الكي ستور - Android Keystore Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/forge/1.3.1/forge.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap');
+        body { font-family: 'Tajawal', sans-serif; background: #f3f4f6; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-2xl mx-auto bg-white shadow-2xl rounded-2xl overflow-hidden">
+        <div class="bg-indigo-600 p-6 text-white text-center">
+            <h1 class="text-2xl font-bold">إنشاء ملف Keystore للأندرويد</h1>
+            <p class="opacity-80 mt-2">قم بتوليد مفتاح التوقيع الخاص بك بأمان داخل المتصفح</p>
+        </div>
+
+        <div class="p-8 space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1">اسم الملف (Filename)</label>
+                    <input type="text" id="filename" value="my-release-key" class="w-full p-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">اسم المستعار (Alias)</label>
+                    <input type="text" id="alias" value="my-key-alias" class="w-full p-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1">كلمة المرور (Password)</label>
+                    <input type="password" id="password" placeholder="على الأقل 6 خانات" class="w-full p-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">الاسم الكامل (CN)</label>
+                    <input type="text" id="fullname" placeholder="مثلاً: Araby AI" class="w-full p-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1">المنظمة (O)</label>
+                    <input type="text" id="org" placeholder="اسم شركتك" class="w-full p-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">كود الدولة (C)</label>
+                    <input type="text" id="country" placeholder="مثلاً: EG" maxlength="2" class="w-full p-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+            </div>
+
+            <button onclick="generateKeystore()" id="btnGenerate" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition duration-300 transform hover:scale-[1.01]">
+                إنشاء وتحميل ملف .jks
+            </button>
+
+            <div id="loader" class="hidden text-center text-indigo-600 font-bold animate-pulse">
+                جاري المعالجة وتوليد المفاتيح...
+            </div>
+        </div>
+
+        <div class="bg-gray-50 p-4 border-t text-xs text-gray-500 text-center">
+            ملاحظة: يتم الإنشاء محلياً في متصفحك. نحن لا نقوم بحفظ أو إرسال كلمات المرور الخاصة بك.
+        </div>
+    </div>
+
+    <script>
+        async function generateKeystore() {
+            const btn = document.getElementById('btnGenerate');
+            const loader = document.getElementById('loader');
+            
+            // قراءة القيم
+            const pass = document.getElementById('password').value;
+            const alias = document.getElementById('alias').value;
+            const filename = document.getElementById('filename').value;
+            const cn = document.getElementById('fullname').value || 'Unknown';
+            const org = document.getElementById('org').value || 'Unknown';
+            const country = document.getElementById('country').value || 'US';
+
+            if (pass.length < 6) {
+                alert('كلمة المرور يجب أن تكون 6 خانات على الأقل');
+                return;
+            }
+
+            btn.disabled = true;
+            loader.classList.remove('hidden');
+
+            // تأخير بسيط للسماح للـ UI بالتحديث
+            setTimeout(() => {
+                try {
+                    const forge = window.forge;
+                    const keys = forge.pki.rsa.generateKeyPair(2048);
+                    const cert = forge.pki.createCertificate();
+
+                    cert.publicKey = keys.publicKey;
+                    cert.serialNumber = '01';
+                    cert.validity.notBefore = new Date();
+                    cert.validity.notAfter = new Date();
+                    cert.validity.notAfter.setFullYear(cert.validity.notBefore.getFullYear() + 25);
+
+                    const attrs = [
+                        { name: 'commonName', value: cn },
+                        { name: 'organizationName', value: org },
+                        { name: 'countryName', value: country }
+                    ];
+
+                    cert.setSubject(attrs);
+                    cert.setIssuer(attrs);
+                    cert.sign(keys.privateKey, forge.md.sha256.create());
+
+                    // تحويل إلى بصيغة PKCS#12 (المتوافقة مع Google Play حالياً)
+                    const p12Asn1 = forge.pkcs12.toPkcs12Asn1(keys.privateKey, cert, pass, {
+                        algorithm: 'aes256',
+                        generateLocalKeyId: true,
+                        friendlyName: alias
+                    });
+
+                    const p12Der = forge.asn1.toDer(p12Asn1).getBytes();
+                    const p12Uint8 = new Uint8Array(p12Der.length);
+                    for (let i = 0; i < p12Der.length; i++) {
+                        p12Uint8[i] = p12Der.charCodeAt(i);
+                    }
+
+                    // عملية التحميل
+                    const blob = new Blob([p12Uint8], { type: 'application/x-pkcs12' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${filename}.jks`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+
+                } catch (error) {
+                    alert('حدث خطأ أثناء الإنشاء: ' + error.message);
+                } finally {
+                    btn.disabled = false;
+                    loader.classList.add('hidden');
+                }
+            }, 100);
+        }
+    </script>
+</body>
+</html>
